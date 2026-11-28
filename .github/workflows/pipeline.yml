@@ -474,6 +474,9 @@ jobs:
         with:
           path: project
           persist-credentials: false
+          # Full history, so a smoke command can work out which commit each app should be serving
+          # (git log over the app's paths) and check that the change is really live.
+          fetch-depth: 0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
