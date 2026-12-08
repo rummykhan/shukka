@@ -834,6 +834,16 @@ function resourceProblems(id, resource, ctx, repos) {
       }
       break;
     }
+    case 'AWS::Events::Rule': {
+      // The fence lets a rule invoke only the project's functions; a pattern on the account's default bus would read
+      // every project's events, and IAM cannot tell it from a schedule, so it stops here.
+      if (raw.EventPattern !== undefined) problems.push('has an EventPattern: only scheduled rules (ScheduleExpression) are supported, since the account\'s event bus carries every project\'s events');
+      for (const target of valuesAt(props, ['Targets', '[]'])) {
+        const p = destinationProblem(isObject(target) ? target.Arn : undefined, 'the rule sends events to', account);
+        if (p) problems.push(p);
+      }
+      break;
+    }
     case 'AWS::Logs::SubscriptionFilter': {
       const p = destinationProblem(props.DestinationArn, 'log events go to', account);
       if (p) problems.push(p);

@@ -62,7 +62,7 @@ The execution role and the boundary allow actions only on resources named with y
 - your bootstrap stack, your boundary stack and the account stack are out of reach (their names do not start with your project's name);
 - the account's GitHub OIDC provider cannot be changed.
 
-The fence covers these services: DynamoDB, S3, Lambda, SQS, SNS, CloudWatch alarms and Logs, SSM parameters, Route 53 (one zone), SES sending, EC2 (instances, security groups, launch templates, elastic IPs, volumes, all tagged), and IAM roles and instance profiles (bounded). A stack that uses any other service (CloudFront, ACM, API Gateway, RDS, new VPCs, ECR…) is refused at deploy time. Supporting it means a change to shukka's fence.
+The fence covers these services: DynamoDB, S3, Lambda, SQS, SNS, CloudWatch alarms, dashboards and Logs, EventBridge scheduled rules that invoke your project's functions (a rule with an event pattern, or with any other target, is refused: the account's event bus carries every project's events), SSM parameters, Route 53 (one zone), SES sending, EC2 (instances, security groups, launch templates, elastic IPs, volumes, all tagged), and IAM roles and instance profiles (bounded). A stack that uses any other service (CloudFront, ACM, API Gateway, RDS, new VPCs, ECR…) is refused at deploy time. Supporting it means a change to shukka's fence.
 
 Inside the pipeline:
 

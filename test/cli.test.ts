@@ -1734,6 +1734,8 @@ test('shu-9bj.8: bootstrap lists CloudWatch alarms, instance profiles, SES confi
     'lambda list-functions': { Functions: [{ FunctionName: 'orbitary-worker' }] },
     'logs describe-log-groups': { logGroups: [{ logGroupName: '/aws/lambda/orbitary-worker' }] },
     'cloudwatch describe-alarms': { MetricAlarms: [{ AlarmName: 'orbitary-5xx' }], CompositeAlarms: [{ AlarmName: 'Orbitary-health' }] },
+    'cloudwatch list-dashboards': { DashboardEntries: [{ DashboardName: 'orbitary-prod' }] },
+    'events list-rules': { Rules: [{ Name: 'Orbitary-prod-Jobs-Nightly' }] },
     'iam list-instance-profiles': { InstanceProfiles: [{ InstanceProfileName: 'orbitary-web', Path: '/' }, { InstanceProfileName: 'web', Path: '/orbitary/' }] },
     'sesv2 list-configuration-sets': { ConfigurationSets: ['orbitary-mail'], NextToken: 'page2' },
     'sesv2 list-configuration-sets --next-token page2': { ConfigurationSets: ['orbitary-bulk'] },
@@ -1758,6 +1760,7 @@ test('shu-9bj.8: bootstrap lists CloudWatch alarms, instance profiles, SES confi
       { kind: 'iam-instance-profile', name: 'orbitary-web' }, { kind: 'iam-instance-profile', name: 'web', path: '/orbitary/' },
       { kind: 'ses-configuration-set', name: 'orbitary-mail' }, { kind: 'ses-configuration-set', name: 'orbitary-bulk' },
       { kind: 'ssm-document', name: 'orbitary-setup' },
+      { kind: 'cloudwatch-dashboard', name: 'orbitary-prod' }, { kind: 'events-rule', name: 'Orbitary-prod-Jobs-Nightly' },
     ]) assert.ok(found.some((f) => JSON.stringify(f) === JSON.stringify(r)), `${JSON.stringify(r)} listed`);
     assert.ok(ran.includes('ssm list-documents --filters Key=Owner,Values=Self'), 'only documents the account owns (not AWS-owned or shared)');
   } finally {

@@ -277,6 +277,9 @@ const resourceCases: Array<[string, Loose, RegExp | null]> = [
   ['a policy document key outside the IAM grammar stops', { Type: 'AWS::S3::BucketPolicy', Properties: { PolicyDocument: { Version: '2012-10-17', Statement: [], Extra: 1 } } }, /the policy document has "Extra", which is not an IAM policy key/],
   ['a lower-case principal key stops', { Type: 'AWS::SQS::QueuePolicy', Properties: { PolicyDocument: { Statement: [{ Effect: 'Allow', Action: '*', Resource: '*', principal: '*' }] } } }, /a statement has "principal", which is not an IAM statement key/],
   ['a Lambda permission for the account passes', permission({ Ref: 'AWS::AccountId' }), null],
+  ['a scheduled rule that invokes the project\'s queue passes', { Type: 'AWS::Events::Rule', Properties: { ScheduleExpression: 'cron(0 3 ? * MON *)', Targets: [{ Id: 'T', Arn: ownArn }] } }, null],
+  ['a scheduled rule with a target in another account stops', { Type: 'AWS::Events::Rule', Properties: { ScheduleExpression: 'rate(1 day)', Targets: [{ Id: 'T', Arn: ownArn }, { Id: 'U', Arn: `arn:aws:events:us-east-1:${OUTSIDER}:event-bus/default` }] } }, /the rule sends events to arn:aws:events:us-east-1:999999999999:event-bus\/default is not one of the project's resources/],
+  ['a rule with an event pattern stops', { Type: 'AWS::Events::Rule', Properties: { EventPattern: { source: ['aws.ec2'] }, Targets: [{ Id: 'T', Arn: ownArn }] } }, /has an EventPattern: only scheduled rules/],
 ];
 
 for (const [name, resource, expected] of resourceCases) {

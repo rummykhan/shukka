@@ -77,6 +77,8 @@ export const FENCED_KINDS = Object.freeze({
   'lambda-function': 'lambda:function:',
   'log-group': 'logs:log-group:',
   'cloudwatch-alarm': 'cloudwatch:alarm:',
+  'cloudwatch-dashboard': 'cloudwatch:dashboard/',
+  'events-rule': 'events:rule/',
   'iam-role': 'iam:role/',
   'iam-instance-profile': 'iam:instance-profile/',
   'ses-configuration-set': 'ses:configuration-set/',
@@ -244,6 +246,8 @@ export function realAws({ profile, region, io }) {
       for (const g of list(['logs', 'describe-log-groups']).logGroups ?? []) found.push({ kind: 'log-group', name: String(g.logGroupName) });
       const alarms = list(['cloudwatch', 'describe-alarms']);
       for (const a of [...(alarms.MetricAlarms ?? []), ...(alarms.CompositeAlarms ?? [])]) found.push({ kind: 'cloudwatch-alarm', name: String(a.AlarmName) });
+      for (const d of list(['cloudwatch', 'list-dashboards']).DashboardEntries ?? []) found.push({ kind: 'cloudwatch-dashboard', name: String(d.DashboardName) });
+      for (const r of list(['events', 'list-rules']).Rules ?? []) found.push({ kind: 'events-rule', name: String(r.Name) });
       for (const p of list(['iam', 'list-instance-profiles']).InstanceProfiles ?? []) {
         const name = String(p.InstanceProfileName);
         found.push(p.Path && p.Path !== '/' ? { kind: 'iam-instance-profile', name, path: String(p.Path) } : { kind: 'iam-instance-profile', name });

@@ -159,6 +159,9 @@ const INFRA_SIDS = new Set([
 
 const IAM_SIDS = new Set(['IAMOwnRoles', 'IAMBoundedWrites', 'IAMPassOwnRoles', 'IAMInstanceProfiles', 'IAMReadOIDC', 'NoEscapeFromBoundary', 'NoChangeToCiRoles']);
 
+// Execution-only statements added after the first policy filled up (6,144 characters); they travel with the third.
+const LATER_SIDS = new Set(['Rules', 'RuleTargets', 'RuleTargetsOwnOnly', 'Dashboards', 'DescribeAlarms', 'DescribeLogGroups']);
+
 const DATA_SIDS = new Set(['DynamoDB', 'S3', 'Lambda', 'SQS', 'SNS', 'Alarms', 'Logs', 'Parameters']);
 
 /** The fence documents for one project, as plain IAM JSON. Throws on invalid inputs (see validateFenceInputs). */
@@ -177,6 +180,7 @@ export function fenceDocuments(inputs: FenceInputs): FenceDocuments {
 
   const tbl = arns((n) => `arn:aws:dynamodb:${region}:${account}:table/${n}`);
   const functions = [...arns((n) => `arn:aws:lambda:${region}:${account}:function:${n}`), ...arns((n) => `arn:aws:lambda:${region}:${account}:function:${n}:*`)];
+  const rules = arns((n) => `arn:aws:events:${region}:${account}:rule/${n}`);
   const ec2CreateActions = ['RunInstances', 'CreateSecurityGroup', 'CreateLaunchTemplate', 'AllocateAddress', 'CreateVolume'];
 
   // Everything a project's own resources may have done to them (shared by the execution policy and the boundary).
@@ -342,6 +346,33 @@ export function fenceDocuments(inputs: FenceInputs): FenceDocuments {
     // Lambda code (the project's and CDK's custom-resource handlers) is read from the project's bootstrap asset bucket
     // when CloudFormation creates the function. Execution role only; bounded roles do not need it.
     { Sid: 'AssetBucketRead', Effect: 'Allow', Action: ['s3:GetObject', 's3:GetObjectVersion'], Resource: `arn:aws:s3:::cdk-${qualifier}-assets-${account}-${region}/*` },
+    // EventBridge rules of the project's, for schedules. Execution role only: bounded roles manage no rules.
+    // events:*Rule is PutRule, DescribeRule, DeleteRule, EnableRule, DisableRule and ListTargetsByRule.
+    // IAM cannot tell a schedule from an event pattern, and a pattern on the account's default bus would read every
+    // project's events: the policy guard stops a rule with an EventPattern.
+    {
+      Sid: 'Rules', Effect: 'Allow',
+      Action: ['events:*Rule', 'events:RemoveTargets', 'events:TagResource', 'events:UntagResource', 'events:ListTagsForResource'],
+      Resource: rules,
+    },
+    // A rule may only invoke the project's functions: a target in another project or another account (an event bus
+    // takes events from a rule with no role) would carry the project's events out. Two statements, because
+    // events:TargetArn has one value per target in the request: the allow fails closed when the key is absent, the deny
+    // catches a request that mixes one of the project's functions with a target that is not.
+    { Sid: 'RuleTargets', Effect: 'Allow', Action: 'events:PutTargets', Resource: rules, Condition: { ArnLike: { 'events:TargetArn': functions } } },
+    // Resource "*": a deny only takes away.
+    { Sid: 'RuleTargetsOwnOnly', Effect: 'Deny', Action: 'events:PutTargets', Resource: '*', Condition: { 'ForAnyValue:ArnNotLike': { 'events:TargetArn': functions } } },
+    // Dashboards are global (no region in the ARN). A dashboard shows only what its viewer may read.
+    {
+      Sid: 'Dashboards', Effect: 'Allow', Action: ['cloudwatch:PutDashboard', 'cloudwatch:GetDashboard', 'cloudwatch:DeleteDashboards'],
+      Resource: arns((n) => `arn:aws:cloudwatch::${account}:dashboard/${n}`),
+    },
+    // CloudFormation's alarm and log-group handlers describe before and after they write, and neither describe is
+    // authorised against the one alarm or log group named: DescribeAlarms against every alarm in the region,
+    // DescribeLogGroups against no resource at all (Resource "*": the policy simulator allows it on nothing less).
+    // They return configuration (names, thresholds, retention), never log events or metric data.
+    { Sid: 'DescribeAlarms', Effect: 'Allow', Action: 'cloudwatch:DescribeAlarms', Resource: `arn:aws:cloudwatch:${region}:${account}:alarm:*` },
+    { Sid: 'DescribeLogGroups', Effect: 'Allow', Action: 'logs:DescribeLogGroups', Resource: '*' },
   ];
 
   // The boundary grants no IAM or EC2 management, so a bounded role cannot make a role without the boundary or
@@ -443,9 +474,9 @@ export function fenceDocuments(inputs: FenceInputs): FenceDocuments {
   ];
 
   return {
-    executionA: { Version: '2012-10-17', Statement: all.filter((st) => !INFRA_SIDS.has(st.Sid) && !IAM_SIDS.has(st.Sid)) },
+    executionA: { Version: '2012-10-17', Statement: all.filter((st) => !INFRA_SIDS.has(st.Sid) && !IAM_SIDS.has(st.Sid) && !LATER_SIDS.has(st.Sid)) },
     executionB: { Version: '2012-10-17', Statement: all.filter((st) => INFRA_SIDS.has(st.Sid)) },
-    executionC: { Version: '2012-10-17', Statement: all.filter((st) => IAM_SIDS.has(st.Sid)) },
+    executionC: { Version: '2012-10-17', Statement: all.filter((st) => IAM_SIDS.has(st.Sid) || LATER_SIDS.has(st.Sid)) },
     boundary: { Version: '2012-10-17', Statement: boundary },
   };
 }

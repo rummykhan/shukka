@@ -129,6 +129,8 @@ const KIND_NAMES = /** @type {const} */ ({
   'log-group': 'log group',
   'iam-role': 'IAM role',
   'cloudwatch-alarm': 'CloudWatch alarm',
+  'cloudwatch-dashboard': 'CloudWatch dashboard',
+  'events-rule': 'EventBridge rule',
   'iam-instance-profile': 'IAM instance profile',
   'ses-configuration-set': 'SES configuration set',
   'ssm-document': 'SSM document',
