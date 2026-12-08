@@ -95,6 +95,9 @@ const SPIKE_EXCEPTIONS: Record<'executionA' | 'executionB' | 'boundary', { chang
       'EC2RunInstancesNewInterfaces', // new network interfaces only tagged with the project (shu-0uf)
       'EC2RunInstancesInterfaces', // existing network interfaces only the project's
       'NoChangeToCiRoles', // shu-9bj.6: the pipeline's own roles cannot be re-trusted or given more power by a deploy
+      'Rules', 'RuleTargets', 'RuleTargetsOwnOnly', // shu-v8d: the project's EventBridge rules, invoking only its functions
+      'Dashboards', // shu-v8d: the project's CloudWatch dashboards
+      'DescribeAlarms', 'DescribeLogGroups', // shu-v8d: the describes CloudFormation's alarm and log-group handlers call, which no name can fence
     ],
   },
   boundary: {
@@ -311,7 +314,10 @@ test('shu-i1b: user data is not readable from other projects\' instances, nor fr
 test('shu-i1b: the execution policy is three managed policies, EC2 and IAM apart, each under the limit', () => {
   assert.deepEqual(executionPolicyNames('shukkatest'), ['shukkatest-shukka-execution', 'shukkatest-shukka-execution-infra', 'shukkatest-shukka-execution-iam']);
   assert.ok(neutral.executionB.Statement.every((s) => list(s.Action).every((a) => a.startsWith('ec2:'))), 'part two is EC2 only');
-  assert.ok(neutral.executionC.Statement.every((s) => list(s.Action).every((a) => a.startsWith('iam:'))), 'part three is IAM only');
+  // Part three also carries the execution-only statements added once part one was full (shu-v8d).
+  const later = ['Rules', 'RuleTargets', 'RuleTargetsOwnOnly', 'Dashboards', 'DescribeAlarms', 'DescribeLogGroups'];
+  assert.ok(neutral.executionC.Statement.every((s) => later.includes(s.Sid) || list(s.Action).every((a) => a.startsWith('iam:'))), 'part three is IAM and the later statements only');
+  assert.ok(later.every((sid) => neutral.executionC.Statement.some((s) => s.Sid === sid) && !neutral.executionA.Statement.some((s) => s.Sid === sid)));
 });
 
 test('shu-i1b: NoEscapeFromBoundary protects the boundary and all three execution policies', () => {
@@ -388,6 +394,8 @@ const STAR_ALLOWED: Record<string, StarReason> = {
   'ssmmessages:*': 'none',
   'ec2messages:*': 'none',
   'cloudwatch:PutMetricData': 'none',
+  // shu-v8d: lists the region's log groups (names and retention, no events); the simulator allows it on "*" only.
+  'logs:DescribeLogGroups': 'none',
   'sts:GetCallerIdentity': 'none',
   // No resource type; lists every instance in the account, so only the app role (shu-9bj.9).
   'ec2:DescribeInstances': { condition: 'aws:PrincipalArn' },
@@ -661,4 +669,37 @@ test('shu-jhi: the DNS statement grants what CloudFormation\'s hosted-zone read 
       assert.ok(!list(st.Action).some((a) => a.startsWith('route53:') && a.includes('*')), `${st.Sid}: no route53 wildcard`);
     }
   }
+});
+
+test('shu-v8d: the execution role manages the project\'s EventBridge rules, and a rule may only target the project\'s functions', () => {
+  const rules = stmt(neutral.executionC, 'Rules');
+  assert.ok(list(rules.Resource).length > 0);
+  for (const r of list(rules.Resource)) assert.match(r, /^arn:aws:events:[a-z0-9-]+:\d{12}:rule\/[Ss]hukkatest\*$/);
+  assert.ok(!list(rules.Action).some((a) => /^events:(\*|Put\*|\*Targets|PutTargets)$/.test(a)), 'PutTargets is granted only by RuleTargets');
+  const put = docs(neutral).flatMap((d) => grants(d, 'events:PutTargets'));
+  assert.deepEqual(put.map((s) => s.Sid), ['RuleTargets']);
+  const fns = list(stmt(neutral.executionA, 'Lambda').Resource);
+  const allow = stmt(neutral.executionC, 'RuleTargets');
+  assert.deepEqual(Object.keys(allow.Condition ?? {}), ['ArnLike']);
+  assert.deepEqual(list(allow.Condition?.ArnLike?.['events:TargetArn'] as string[]), fns);
+  const deny = stmt(neutral.executionC, 'RuleTargetsOwnOnly');
+  assert.equal(deny.Effect, 'Deny');
+  assert.deepEqual(Object.keys(deny.Condition ?? {}), ['ForAnyValue:ArnNotLike']);
+  assert.deepEqual(list(deny.Condition?.['ForAnyValue:ArnNotLike']?.['events:TargetArn'] as string[]), fns);
+  for (const doc of [neutral.executionA, neutral.executionB, neutral.executionC, neutral.boundary]) {
+    assert.equal(grants(doc, 'events:PutEvents').length, 0, 'no statement grants events:PutEvents');
+    assert.equal(grants(doc, 'events:CreateEventBus').length, 0, 'no statement grants an event bus');
+  }
+  assert.equal(grants(neutral.boundary, 'events:PutRule').length, 0, 'bounded roles manage no rules');
+});
+
+test('shu-v8d: the execution role manages the project\'s dashboards by name and may describe alarms and log groups in its region', () => {
+  const dash = stmt(neutral.executionC, 'Dashboards');
+  for (const r of list(dash.Resource)) assert.match(r, /^arn:aws:cloudwatch::\d{12}:dashboard\/[Ss]hukkatest\*$/);
+  assert.deepEqual(list(dash.Action).sort(), ['cloudwatch:DeleteDashboards', 'cloudwatch:GetDashboard', 'cloudwatch:PutDashboard']);
+  assert.match(list(stmt(neutral.executionC, 'DescribeAlarms').Resource).join(), /^arn:aws:cloudwatch:[a-z0-9-]+:\d{12}:alarm:\*$/);
+  assert.deepEqual(list(stmt(neutral.executionC, 'DescribeAlarms').Action), ['cloudwatch:DescribeAlarms']);
+  assert.deepEqual(list(stmt(neutral.executionC, 'DescribeLogGroups').Action), ['logs:DescribeLogGroups']);
+  assert.ok(!neutral.boundary.Statement.some((s) => list(s.Resource).some((r) => r.includes(':dashboard/'))), 'bounded roles manage no dashboards');
+  assert.ok(!neutral.boundary.Statement.some((s) => ['DescribeAlarms', 'DescribeLogGroups'].includes(s.Sid)), 'bounded roles describe only their own');
 });

@@ -44,6 +44,23 @@ const SERVER = { 'aws:PrincipalArn': `arn:aws:iam::${A}:role/Trendigle-prod-Inst
 
 // [who, expected, action, resource, context]
 const cases = [
+  // shu-v8d: scheduled rules, dashboards and the handlers' describes, for the execution role only.
+  ['exec', 'allowed', 'events:PutRule', `arn:aws:events:${R}:${A}:rule/Trendigle-prod-Jobs-Nightly0EXAMPLE`],
+  ['exec', 'allowed', 'events:ListTargetsByRule', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`],
+  ['exec', 'implicitDeny', 'events:PutRule', `arn:aws:events:${R}:${A}:rule/orbitary-nightly`],
+  ['exec', 'allowed', 'events:PutTargets', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`, { 'events:TargetArn': `arn:aws:lambda:${R}:${A}:function:trendigle-prod-jobs` }],
+  ['exec', 'explicitDeny', 'events:PutTargets', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`, { 'events:TargetArn': `arn:aws:lambda:${R}:${A}:function:orbitary-prod-jobs` }],
+  ['exec', 'explicitDeny', 'events:PutTargets', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`, { 'events:TargetArn': 'arn:aws:events:us-east-1:999999999999:event-bus/default' }],
+  ['exec', 'implicitDeny', 'events:PutTargets', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`],
+  ['exec', 'implicitDeny', 'events:PutEvents', `arn:aws:events:${R}:${A}:event-bus/default`],
+  ['exec', 'allowed', 'cloudwatch:PutDashboard', `arn:aws:cloudwatch::${A}:dashboard/trendigle-prod`],
+  ['exec', 'implicitDeny', 'cloudwatch:PutDashboard', `arn:aws:cloudwatch::${A}:dashboard/orbitary-prod`],
+  ['exec', 'allowed', 'cloudwatch:DescribeAlarms', `arn:aws:cloudwatch:${R}:${A}:alarm:*`],
+  ['exec', 'allowed', 'logs:DescribeLogGroups', '*'],
+  ['bounded', 'implicitDeny', 'logs:DescribeLogGroups', '*'],
+  ['exec', 'implicitDeny', 'logs:GetLogEvents', `arn:aws:logs:${R}:${A}:log-group:orbitary-app:log-stream:x`],
+  ['bounded', 'implicitDeny', 'events:PutRule', `arn:aws:events:${R}:${A}:rule/trendigle-nightly`],
+  ['bounded', 'implicitDeny', 'cloudwatch:PutDashboard', `arn:aws:cloudwatch::${A}:dashboard/trendigle-prod`],
   ['exec', 'allowed', 'dynamodb:CreateTable', `arn:aws:dynamodb:${R}:${A}:table/trendigle_prod_login_attempts`],
   ['exec', 'allowed', 'dynamodb:UpdateTimeToLive', `arn:aws:dynamodb:${R}:${A}:table/trendigle_prod_login_attempts`],
   ['exec', 'allowed', 'dynamodb:DeleteTable', `arn:aws:dynamodb:${R}:${A}:table/trendigle-prod`],
