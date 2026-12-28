@@ -139,3 +139,44 @@ test('shu-9bj.5: the stacks output is written only from assembly.mjs stacks succ
     assert.doesNotMatch(run, /echo "stacks=\$\(/, `${job}: ${name}`);
   }
 });
+
+/** The arguments a job's "Diff and guard" step gives cdk, as its script writes them. */
+function diffArgs(job: string): string[] {
+  const infra = parse(readFileSync(join(root, '.github', 'workflows', 'infra.yml'), 'utf8')) as Loose;
+  const step = (infra.jobs[job].steps as Loose[]).find((s) => s.name === 'Diff and guard');
+  assert.ok(step, `infra.yml ${job} job has a "Diff and guard" step`);
+  const m = /^"\$CDK" (diff .*?) 2>&1 \| tee /m.exec(step.run as string);
+  assert.ok(m, `${job}: the step runs cdk diff`);
+  return (m[1] as string).split(' ');
+}
+
+test('shu-jax: the pinned cdk accepts the pull-request diff\'s own arguments, and the guard can read its answer', () => {
+  const args = diffArgs('diff').map((a) => a.replaceAll('"', ''));
+  assert.ok(args.includes('--method=template'), 'the diff role can read templates only');
+  const queue = (name: string) => JSON.stringify({ Resources: { Queue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: name } } } });
+  const preview = (live: string, merged: string) => {
+    const dir = mkdtempSync(join(scratch, 'preview-'));
+    writeFileSync(join(dir, 'Demo.template.json'), queue(merged));
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+      version: '48.0.0',
+      artifacts: { Demo: { type: 'aws:cloudformation:stack', environment: 'aws://111111111111/us-east-1', properties: { templateFile: 'Demo.template.json' } } },
+    }));
+    writeFileSync(join(dir, 'live.json'), queue(live));
+    const given = args.map((a) => a.replace('$RUNNER_TEMP/cdk.out', dir));
+    assert.doesNotMatch(given.join(' '), /\$/, 'every variable in the arguments has a value here');
+    // --template stands in for the live stack, which cdk would read from AWS.
+    const diff = runRealCdk([...given, '--template', join(dir, 'live.json'), 'Demo']);
+    assert.equal(diff.code, 0, diff.out);
+    const guard = spawnSync(process.execPath, [join(root, 'scripts', 'guard.mjs'), '--project', 'demo'], { input: diff.out, encoding: 'utf8' });
+    return { diff: diff.out, guard: guard.status, says: `${guard.stdout}${guard.stderr}` };
+  };
+
+  const same = preview('one-name', 'one-name');
+  assert.match(same.diff, /There were no differences/);
+  assert.equal(same.guard, 0, same.says);
+
+  const replaced = preview('old-name', 'new-name');
+  assert.match(replaced.diff, /\[~\] AWS::SQS::Queue Queue replace/);
+  assert.notEqual(replaced.guard, 0, 'a replacement stops the merge');
+  assert.match(replaced.says, /AWS::SQS::Queue Queue/);
+});

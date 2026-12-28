@@ -813,30 +813,30 @@ jobs:
           role-session-name: shukka-diff
           aws-region: ${{ steps.config.outputs.region }}
 
-      # The diff role reads templates only and cannot create change sets: --method=template.
+      # The diff role reads templates only and cannot create change sets: --method=template. That compares the
+      # templates alone, so cdk refuses --parameters with it.
       - name: Diff and guard
         id: guard
         if: steps.token.outputs.available == 'true'
         env:
           CDK: .shukka/node_modules/.bin/cdk
           PROJECT: ${{ steps.config.outputs.project }}
-          QUALIFIER: ${{ steps.config.outputs.qualifier }}
         run: |
           set +e -uo pipefail
-          # The deploy's BootstrapVersion parameter (scripts/assembly.mjs bootstrapVersionArgs), so the diff matches it.
-          if [[ ! "$QUALIFIER" =~ ^[a-z0-9]{1,10}$ ]]; then
-            echo "::error::shukka: the qualifier must match ^[a-z0-9]{1,10}\$"
-            exit 1
-          fi
           out="$RUNNER_TEMP/shukka-pr-diff"
           mkdir -p "$out"
-          "$CDK" diff --app "$RUNNER_TEMP/cdk.out" --no-color --method=template --parameters "BootstrapVersion=/cdk-bootstrap/$QUALIFIER/version" 2>&1 | tee "$out/diff.txt"
+          "$CDK" diff --app "$RUNNER_TEMP/cdk.out" --no-color --method=template 2>&1 | tee "$out/diff.txt"
+          diff_status=${PIPESTATUS[0]}
           node --input-type=module - "$out/diff.txt" >>"$GITHUB_STEP_SUMMARY" <<'JS'
           import { readFileSync } from 'node:fs';
           const text = readFileSync(process.argv[2], 'utf8').slice(0, 900_000);
           const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((r) => r.length + 1)));
           process.stdout.write(`### Infrastructure changes\n\n${fence}\n${text.replace(/\n*$/, '')}\n${fence}\n\n`);
           JS
+          if [[ $diff_status -ne 0 ]]; then
+            echo "::error::shukka: cdk diff failed (exit $diff_status), so what this merge would change is not known"
+            exit 1
+          fi
           node .shukka/scripts/guard.mjs --project "$PROJECT" --summary "$GITHUB_STEP_SUMMARY" <"$out/diff.txt" | tee "$out/guard.txt"
           guard_status=${PIPESTATUS[0]}
           echo "$guard_status" >"$out/guard-status"

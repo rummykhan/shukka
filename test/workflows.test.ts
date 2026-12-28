@@ -708,7 +708,7 @@ test('shu-9zr: the pull-request diff uses --method=template, never fails for a d
   const ws = workspace();
   const r = await runStep(ws, infra, 'diff', 'Diff and guard', {}, { FAKE_DIFF: diffFixture('removed.txt') });
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.cdk, [`diff --app ${ws.temp}/cdk.out --no-color --method=template --parameters BootstrapVersion=/cdk-bootstrap/shukkatest/version`]);
+  assert.deepEqual(r.cdk, [`diff --app ${ws.temp}/cdk.out --no-color --method=template`]);
   const out = join(ws.temp, 'shukka-pr-diff');
   assert.equal(readFileSync(join(out, 'guard-status'), 'utf8').trim(), '1');
   assert.match(readFileSync(join(out, 'diff.txt'), 'utf8'), /GoneRetain/);
@@ -718,6 +718,15 @@ test('shu-9zr: the pull-request diff uses --method=template, never fails for a d
   assert.equal(safe.code, 0);
   assert.equal(readFileSync(join(out, 'guard-status'), 'utf8').trim(), '0');
   assert.equal(step(infra, 'diff', 'Upload the diff for the comment').with.path, '${{ runner.temp }}/shukka-pr-diff');
+});
+
+test('shu-jax: a pull-request diff that cdk could not make fails the job, and is not called a merge that will stop', async () => {
+  const ws = workspace();
+  const r = await runStep(ws, infra, 'diff', 'Diff and guard', {}, { FAKE_DIFF: diffFixture('same.txt'), FAKE_DIFF_STATUS: '1' });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /::error::shukka: cdk diff failed \(exit 1\)/);
+  assert.doesNotMatch(r.out, /will stop/);
+  assert.match(r.summary, /### Infrastructure changes/, 'what cdk said is still in the summary');
 });
 
 test('shu-9zr: a pull request without an OIDC token (fork, Dependabot) skips the diff with a notice', async () => {
@@ -1131,17 +1140,14 @@ test('shu-r5f: infra deploy passes --parameters BootstrapVersion=/cdk-bootstrap/
   ]);
 });
 
-test('shu-r5f: the deploy diff and the pull-request diff pass the same BootstrapVersion parameter as the deploy', async () => {
+test('shu-r5f: the deploy diff passes the same BootstrapVersion parameter as the deploy', async () => {
   const ws = workspace();
   const deploy = await runStep(ws, infra, 'deploy', 'Diff and guard', { ...deployExprs('false', 'push'), 'steps.config.outputs.qualifier': 'shukq' }, { FAKE_DIFF: diffFixture('same.txt') });
   assert.equal(deploy.code, 0, deploy.out);
   assert.deepEqual(deploy.cdk, [`diff --app ${ws.temp}/cdk.out --no-color ${R5F_PARAM}`]);
-  const pr = await runStep(ws, infra, 'diff', 'Diff and guard', { 'steps.config.outputs.qualifier': 'shukq' }, { FAKE_DIFF: diffFixture('same.txt') });
-  assert.equal(pr.code, 0, pr.out);
-  assert.deepEqual(pr.cdk, [`diff --app ${ws.temp}/cdk.out --no-color --method=template ${R5F_PARAM}`]);
 });
 
-test('shu-r5f: an invalid qualifier stops the diffs and the deploy before cdk runs', async () => {
+test('shu-r5f: an invalid qualifier stops the deploy and its diff before cdk runs', async () => {
   const ws = workspace();
   const assembly = join(ws.temp, 'cdk.out');
   mkdirSync(assembly);
@@ -1151,7 +1157,6 @@ test('shu-r5f: an invalid qualifier stops the diffs and the deploy before cdk ru
     const runs = [
       await runStep(ws, infra, 'deploy', 'Deploy', q),
       await runStep(ws, infra, 'deploy', 'Diff and guard', { ...deployExprs('false', 'push'), ...q }, { FAKE_DIFF: diffFixture('same.txt') }),
-      await runStep(ws, infra, 'diff', 'Diff and guard', q, { FAKE_DIFF: diffFixture('same.txt') }),
     ];
     for (const r of runs) {
       assert.notEqual(r.code, 0, `${JSON.stringify(bad)}: ${r.out}`);

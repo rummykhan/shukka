@@ -1,12 +1,12 @@
 {
   "name": "shukka",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "shukka",
-      "version": "1.1.4",
+      "version": "1.1.5",
       "license": "MIT",
       "dependencies": {
         "@aws-sdk/client-cloudformation": "3.1162.0",
