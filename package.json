@@ -1,6 +1,6 @@
 {
   "name": "shukka",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Reusable deployment pipeline for AWS CDK projects on GitHub Actions",
   "license": "MIT",
   "type": "module",

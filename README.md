@@ -349,7 +349,7 @@ If your stacks already exist under the account's default bootstrap:
 
 - **Before the first release through shukka**, remove or rename any `current` or `previous` in `/opt/<project>/<app>` that is not a symbolic link (an old app directory). The release script refuses to release over it (exit 10) rather than delete it.
 - Move them to the new qualifier one at a time, low-risk stack first. Moving changes their asset bucket and execution role; `cdk diff` must show only metadata and asset changes, and the guard stops anything else.
-- A stack keeps its previous parameter values, so it would go on reading the default bootstrap's version (`/cdk-bootstrap/hnb659fds/version`), which your execution role may not read. shukka's diffs and deploys (the pipeline and `shukka diff`/`deploy`) pass `--parameters BootstrapVersion=/cdk-bootstrap/<qualifier>/version`, which moves each stack to your bootstrap's version parameter; if you run `cdk deploy` yourself, pass it too.
+- A stack keeps its previous parameter values, so it would go on reading the default bootstrap's version (`/cdk-bootstrap/hnb659fds/version`), which your execution role may not read. shukka's deploys and the diff before each of them (the pipeline and `shukka diff`/`deploy`) pass `--parameters BootstrapVersion=/cdk-bootstrap/<qualifier>/version`, which moves each stack to your bootstrap's version parameter; if you run `cdk deploy` yourself, pass it too.
 - The fence must allow every existing resource, or an update can fail halfway. Make the first deploy through the new bootstrap a no-change deploy.
 - Leave **no pending change sets** on project stacks: the deploy role may execute a change set an admin created earlier, with the admin's role. `aws cloudformation list-change-sets --stack-name <stack>`, then `delete-change-set`.
 - Roles named like the project but without its boundary make bootstrap refuse. The boundary policy (`<project>-shukka-boundary`) does not exist until bootstrap deploys `Shukka-Boundary-<project>`, so for roles in your own stacks (tagged `Project=<project>` or `shukka:project=<project>`) run bootstrap with **`--bound-existing-roles`**: it deploys the boundary stack first, puts the boundary on each such role that has none (`aws iam put-role-permissions-boundary`, each printed), reads the roles again, and goes on with the bootstrap. With `--dry-run` it prints those commands and changes nothing. Without the flag, the refusal names it when every such role is in your own stacks. Roles in no stack of the project, or carrying another boundary, still refuse: rename or delete them.
@@ -374,7 +374,7 @@ guard: these changes delete or replace a resource:
 guard: stopping. If this is intended, run the workflow by hand on main with allow_replacement ticked.
 ```
 
-On a pull request, the diff comment says the merge will stop. A removed stack output is not destructive.
+On a pull request, the diff comment says the merge will stop, and the job still passes. When `cdk` cannot make the diff at all, the job fails and says so, and no comment is written. A removed stack output is not destructive.
 
 To go ahead on purpose, read the diff and both verdicts, then start the workflow by hand on `main` with `allow_replacement` ticked, which lets both guards through (Actions tab, "Run workflow"), or:
 
